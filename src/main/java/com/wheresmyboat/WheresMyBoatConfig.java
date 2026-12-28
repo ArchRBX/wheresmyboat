@@ -57,4 +57,22 @@ public interface WheresMyBoatConfig extends Config
 	{
 		return false;
 	}
+
+	@ConfigSection(
+		name = "Chat Command",
+		description = "Settings for the !boat chat command",
+		position = 2
+	)
+	String chatCommand = "chatCommand";
+
+	@ConfigItem(
+		keyName = "boatCommandEnabled",
+		name = "!boat Command",
+		description = "Type !boat in chat to see where your ships are docked. Only you see the answer.",
+		section = "chatCommand"
+	)
+	default boolean boatCommandEnabled()
+	{
+		return true;
+	}
 }

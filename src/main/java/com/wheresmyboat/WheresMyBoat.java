@@ -1,12 +1,17 @@
 package com.wheresmyboat;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.FontID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.api.GameState;
+import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.VarbitChanged;
@@ -16,6 +21,7 @@ import net.runelite.api.widgets.WidgetType;
 import net.runelite.api.gameval.DBTableID;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.chat.ChatCommandManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -57,6 +63,9 @@ public class WheresMyBoat extends Plugin
 	
 	@Inject
 	private WorldMapPointManager worldMapPointManager;
+
+	@Inject
+	private ChatCommandManager chatCommandManager;
 	
 	private Boat[] boats;
 	private BoatCache[] boatCache;
@@ -70,6 +79,8 @@ public class WheresMyBoat extends Plugin
 
 		boats = new Boat[5];
 		boatCache = new BoatCache[5];
+
+		chatCommandManager.registerCommand(BoatChatCommand.COMMAND, this::boatCommand);
 		
 		clientThread.invoke(() -> {
 			if(client.getGameState() == GameState.LOGGED_IN) {
@@ -136,7 +147,45 @@ public class WheresMyBoat extends Plugin
 	@Override
 	protected void shutDown() throws Exception
 	{
+		chatCommandManager.unregisterCommand(BoatChatCommand.COMMAND);
+
 		log.debug("Stopped DWMB.");
+	}
+
+	private void boatCommand(ChatMessage chatMessage, String message) {
+		if (!config.boatCommandEnabled()) return;
+
+		Player player = client.getLocalPlayer();
+		if (!BoatChatCommand.isOwnMessage(chatMessage.getType(), chatMessage.getName(), player == null ? null : player.getName())) return;
+
+		int aboard = client.getVarbitValue(VarbitID.SAILING_BOARDED_BOAT) == 1
+			? client.getVarbitValue(VarbitID.SAILING_LAST_PERSONAL_BOAT_BOARDED) : 0;
+
+		Map<Integer, String[]> locations = new LinkedHashMap<>();
+		for (int i = 0; i < 5; i++) {
+			Boat boat = boats[i];
+			if (boat == null) continue;
+
+			boat.updateName();
+			boat.updatePort();
+			boat.updateOwned();
+			if (!boat.isOwned()) continue;
+
+			int slot = i + 1;
+			String location = BoatChatCommand.location(boat.getPortId(), aboard == slot, getDockName(boat.getPortId()));
+			locations.put(slot, new String[]{boat.getBoatName(), location});
+		}
+
+		chatMessage.getMessageNode().setRuneLiteFormatMessage(BoatChatCommand.response(locations));
+		client.refreshChat();
+	}
+
+	private String getDockName(int portId) {
+		List<Integer> rows = client.getDBRowsByValue(DBTableID.SailingDock.ID, DBTableID.SailingDock.COL_DOCK_ID, 0, portId);
+		if (rows.isEmpty()) return null;
+
+		Object[] name = client.getDBTableField(rows.get(0), DBTableID.SailingDock.COL_NICE_NAME, 0);
+		return name.length > 0 ? (String) name[0] : null;
 	}
 
 	@Subscribe
